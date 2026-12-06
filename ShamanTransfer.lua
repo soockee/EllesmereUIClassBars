@@ -317,9 +317,17 @@ function ns.GetSavedBarPreset(spec)
     if character and not character._mountMacro then
         for presetSpec in pairs(validSpecs) do
             local preset = character[presetSpec]
-            if preset and (not preset[60] or preset[60] == "") then preset[60] = "macro|1||EUI Mount" end
+            if preset and (not preset[60] or preset[60] == "") then preset[60] = "macro|1||EUI Shaman Mount" end
         end
         character._mountMacro = true
+    end
+    -- the mount key moved to the shaman's own character macro
+    if character and not character._shamanMountMacro then
+        for presetSpec in pairs(validSpecs) do
+            local preset = character[presetSpec]
+            if preset and preset[60] == "macro|1||EUI Mount" then preset[60] = "macro|1||EUI Shaman Mount" end
+        end
+        character._shamanMountMacro = true
     end
     return character and character[spec]
 end

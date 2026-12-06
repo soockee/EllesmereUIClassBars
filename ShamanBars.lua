@@ -24,7 +24,8 @@ local shared = {
     [58] = { 8170, "Disease Cleansing Totem" },     -- Ctrl+V
     [11] = { 8177, "Grounding Totem" },             -- Mouse 5: eat an enemy cast
     [57] = { 2645, "Ghost Wolf" },                  -- Ctrl+C
-    [60] = { 0, "Mount", false, "EUI Mount" },      -- Shift+Space and Ctrl+Mouse 4: random favorite mount
+    -- own character macro: an account "EUI Mount" exists (shared with the hunter addon) and is never edited
+    [60] = { 0, "Mount", false, "EUI Shaman Mount" }, -- Shift+Space and Ctrl+Mouse 4: random 100% mount
     -- healing area (mouseover, else friendly target, else you)
     [37] = { 25357, "Healing Wave", false, "EUI Heal Wave" },        -- 1
     [39] = { 526, "Cure Poison", false, "EUI Cure Poison" },         -- 3
@@ -199,11 +200,40 @@ local addonMacros = {
     ["EUI Enh Burst"] = "#showtooltip %s\n/use 13\n%s/cast %s",
     -- no spell: plan entries with spell id 0 use it as is
     ["EUI Focus"] = "#showtooltip\n/focus [@mouseover,exists,nodead][]",
-    -- random favorite mount (all mounts if none is a favorite); dismounts when mounted, leaves Ghost Wolf
-    ["EUI Mount"] = C_MountJournal and C_MountJournal.SummonByID
-        and "#showtooltip\n/cancelform [form]\n/run if IsMounted() then Dismount() else C_MountJournal.SummonByID(0) end"
-        or "#showtooltip White Kodo\n/cancelform [form]\n/dismount [mounted]\n/cast [nomounted] White Kodo",
+    -- random 100%-speed mount from mountNames (EUI_ShamanMount below); dismounts when mounted, leaves Ghost Wolf
+    ["EUI Shaman Mount"] = C_MountJournal and C_MountJournal.SummonByID
+        and "#showtooltip Great White Kodo\n/cancelform [form]\n/run EUI_ShamanMount()"
+        or "#showtooltip Great White Kodo\n/cancelform [form]\n/dismount [mounted]\n"
+            .. "/castrandom [nomounted] Cerulean Prideclaw, Great White Kodo, Veteran Adventurer's Loyal Companion",
 }
+
+-- The mount key only uses these (100% speed). Names as the mount journal shows them; case doesn't matter.
+local mountNames = { "Cerulean Prideclaw", "Great White Kodo", "Veteran Adventurer's Loyal Companion" }
+local reportedMissing
+function EUI_ShamanMount()
+    if IsMounted() then Dismount() return end
+    local wanted, pool = {}, {}
+    for _, name in ipairs(mountNames) do wanted[name:lower()] = name end
+    for _, id in ipairs(C_MountJournal.GetMountIDs()) do
+        local name, _, _, _, usable, _, _, _, _, _, collected = C_MountJournal.GetMountInfoByID(id)
+        local key = name and name:lower()
+        if key and wanted[key] then
+            wanted[key] = nil
+            if collected and usable then pool[#pool+1] = id end
+        end
+    end
+    if not reportedMissing and next(wanted) then
+        reportedMissing = true
+        local names = {}
+        for _, name in pairs(wanted) do names[#names+1] = name end
+        print("Shaman bars: mount not found in your journal: " .. table.concat(names, ", ") .. ".")
+    end
+    if #pool > 0 then
+        C_MountJournal.SummonByID(pool[math.random(#pool)])
+    else
+        print("Shaman bars: none of your listed mounts can be used here.")
+    end
+end
 -- Account macros: mouseover, else friendly target, else yourself (Purge: else hostile target)
 local accountMacros = {
     ["EUI Heal Wave"] = help, ["EUI Lesser Heal"] = help, ["EUI Chain Heal"] = help, ["EUI Riptide"] = help,
@@ -233,7 +263,7 @@ function ns.EnsureAddonMacro(label, spell, learned)
         body = (addonMacros[label] or accountMacros[label]):format(spell, spell)
     end
     -- spell-less macros get a fixed icon (#showtooltip has no spell to show); 134400 = dynamic "?" icon
-    local fixed = (label == "EUI Mount" and C_Spell.GetSpellTexture(64657))  -- White Kodo
+    local fixed = (label == "EUI Shaman Mount" and C_Spell.GetSpellTexture(23247))  -- Great White Kodo
         or (label == "EUI Focus" and C_Spell.GetSpellTexture(1130))           -- Hunter's Mark crosshair
     local icon = fixed or 134400
     if index and index > 0 then
