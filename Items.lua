@@ -31,23 +31,49 @@ local options = {
             2288, 5350, 159,      -- Conjured Fresh Water, Conjured Water, Refreshing Spring Water
         },
     },
+    -- Mobalytics' poison macros, best owned rank first: apply to a weapon slot, confirm the replace popup.
+    -- shortcut: classic Instant Poison item ids; check them in game, add Deadly / Crippling if wanted.
+    {
+        name = "EUI MH Poison", label = "Main-hand poison", apply = 16,
+        drinks = { 8928, 8927, 8926, 6950, 6949, 6947 },
+    },
+    {
+        name = "EUI OH Poison", label = "Off-hand poison", apply = 17,
+        drinks = { 8928, 8927, 8926, 6950, 6949, 6947 },
+    },
+    -- on yourself even with a friendly target; best owned first (First Aid skill decides what works)
+    {
+        name = "EUI Best Bandage", label = "Best bandage", target = "[@player] ",
+        drinks = { 14530, 14529, 8545, 8544, 6451, 6450, 3531, 3530, 2581, 1251 },
+    },
     { name = "EUI Trinket 1", label = "Upper trinket", slot = 13 },
     { name = "EUI Trinket 2", label = "Lower trinket", slot = 14 },
 }
+-- each class lists the shortcuts it offers (Classes/<Class>.lua)
+local offered = {}
+for _, name in ipairs(ns.ItemOptions) do offered[name] = true end
+for i = #options, 1, -1 do
+    if not offered[options[i].name] then table.remove(options, i) end
+end
 local icon = 134400
+
+local function Use(option, id)
+    if option.apply then
+        return "#show " .. option.apply .. "\n/use item:" .. id .. "\n/use " .. option.apply .. "\n/click StaticPopup1Button1"
+    end
+    return "#showtooltip\n/use " .. (option.target or "") .. "item:" .. id
+end
 
 local function MacroBody(option)
     if option.slot then return "#showtooltip " .. option.slot .. "\n/use " .. option.slot end -- icon of the equipped trinket
     if option.drinks then
-        -- one line only: a second /use would cancel the first drink
+        -- one item only: a second /use would cancel the first drink
         local level = UnitLevel("player")
         for _, id in ipairs(option.drinks) do
             local required = select(5, C_Item.GetItemInfo(id))
-            if C_Item.GetItemCount(id) > 0 and (required or 0) <= level then
-                return "#showtooltip\n/use item:" .. id
-            end
+            if C_Item.GetItemCount(id) > 0 and (required or 0) <= level then return Use(option, id) end
         end
-        return "#showtooltip\n/use item:" .. option.drinks[1]
+        return Use(option, option.drinks[1])
     end
     local max = option.restored == 282011 and UnitHealthMax("player") or UnitPowerMax("player", Enum.PowerType.Mana)
     if (issecretvalue and issecretvalue(max)) or type(max) ~= "number" then return end
@@ -75,10 +101,11 @@ local function IsOurBody(option, previous, current)
     for _, id in ipairs(option.drinks or {}) do allowed[id] = true end
     local items = 0
     for line in previous:gmatch("[^\r\n]+") do
-        local id = tonumber(strtrim(line):match("^/use item:(%d+)$"))
+        local id = tonumber((strtrim(line):gsub("^/use %[@player%] ", "/use ")):match("^/use item:(%d+)$"))
         if id and allowed[id] then
             items = items + 1
-        elseif strtrim(line) ~= "#showtooltip" then
+        elseif strtrim(line) ~= "#showtooltip" and not (option.apply and (strtrim(line) == "#show " .. option.apply
+            or strtrim(line) == "/use " .. option.apply or strtrim(line) == "/click StaticPopup1Button1")) then
             return false
         end
     end
@@ -104,7 +131,7 @@ local function UpdateMacro(option, create)
     if create then return CreateMacro(option.name, icon, body, true) end
 end
 
--- create or update a potion / drink macro by name (saved presets placing EUI Best Mana / EUI Best Drink)
+-- create or update a potion / bandage / poison macro by name (saved presets placing them)
 function ns.EnsureItemMacro(name)
     if InCombatLockdown() or GetCursorInfo() then return nil, "Leave combat and empty your cursor." end
     for _, option in ipairs(options) do
@@ -118,7 +145,9 @@ end
 
 local function RefreshPotions()
     if InCombatLockdown() then return end
-    for i = 1, 3 do pcall(UpdateMacro, options[i], false) end
+    for _, option in ipairs(options) do
+        if not option.slot then pcall(UpdateMacro, option, false) end
+    end
 end
 
 local events = CreateFrame("Frame")

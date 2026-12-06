@@ -1,0 +1,20 @@
+## Interface: 16001
+## Title: EllesmereUI Class Bars
+## Notes: Key layouts per class that fill in as you level, profiles, weapon targets and class helpers (Shaman, Hunter, Rogue).
+## Dependencies: EllesmereUI
+## OptionalDeps: EllesmereUIRaidFrames
+
+Core.lua
+Classes\ShamanProfiles.lua
+Classes\Shaman.lua
+Classes\ShamanMigrations.lua
+Classes\Hunter.lua
+Classes\Rogue.lua
+Bars.lua
+Transfer.lua
+Items.lua
+Picker.lua
+Keyboard.lua
+Weapons.lua
+Classes\ShamanGlow.lua
+Classes\HunterHawks.lua

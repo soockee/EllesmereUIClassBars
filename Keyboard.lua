@@ -9,23 +9,16 @@ local offsets = {
     MULTIACTIONBAR5BUTTON = 144, MULTIACTIONBAR6BUTTON = 156, MULTIACTIONBAR7BUTTON = 168,
     EUI_BAR9_BUTTON = 12, EUI_BAR10_BUTTON = 108,
 }
-local profiles = {
-    { "Live", "Live bars" }, { "Restoration", "Restoration" }, { "Enhancement", "Enhancement" },
-    { "Elemental", "Elemental" }, { "Imported", "Imported" },
-}
+local profiles = { { "Live", "Live bars" } }
+for _, spec in ipairs(ns.Specs) do profiles[#profiles+1] = { spec, spec } end
+profiles[#profiles+1] = { "Imported", "Imported" }
 local layers = {
     { "", "Base", 60 }, { "SHIFT-", "Shift", 60 }, { "CTRL-", "Ctrl", 60 }, { "ALT-", "Alt", 60 },
     { "CTRL-SHIFT-", "Ctrl+Shift", 84 }, { "ALT-SHIFT-", "Alt+Shift", 84 },
     { "ALT-CTRL-", "Alt+Ctrl", 84 }, { "ALT-CTRL-SHIFT-", "All three", 84 },
 }
--- The key structure every spec shares (see ShamanBars.lua plans), by action slot.
-local zoneList = {
-    { "Core", { 0.50, 0.42, 0.74 }, { 1, 2, 3, 4, 5, 64, 51, 52 } },
-    { "Totems", { 0.30, 0.62, 0.50 }, { 6, 65, 66, 54, 7, 67, 55, 68, 56, 10, 70, 58, 11 } },
-    { "Healing", { 0.74, 0.40, 0.54 }, { 37, 38, 39, 40, 41 } },
-    { "Cooldowns", { 0.82, 0.48, 0.30 }, { 61, 62, 63, 42, 43, 44, 45, 46 } },
-    { "Utility", { 0.58, 0.55, 0.50 }, { 8, 9, 12, 72, 57, 60, 71, 50, 53, 47 } },
-}
+-- The key structure every spec shares, by action slot: { name, colour, slots } (Classes/<Class>.lua).
+local zoneList = ns.Zones
 local slotZone = {}
 for _, zone in ipairs(zoneList) do
     for _, slot in ipairs(zone[3]) do slotZone[slot] = zone end
@@ -33,7 +26,7 @@ end
 ns.BarZones, ns.BarSlotZone = zoneList, slotZone
 -- keys bound to a game command (targeting, marks, windows) instead of an action button
 local gameZone = { "Game binds", { 0.40, 0.55, 0.76 } }
-local compareSpecs = { "Elemental", "Enhancement", "Restoration" }
+local compareSpecs = ns.Specs
 local rows = {
     { 0, "F1 F2 F3 F4 F5 F6 F7 F8 F9 F10 F11 F12" },
     { 0, "^ 1 2 3 4 5 6 7 8 9 0 - = BACKSPACE" },
@@ -257,7 +250,7 @@ local function MakeTile()
             EditTile(self)
         elseif button == "LeftButton" then
             -- pick the action from menus: live keys are placed, preset keys are written into the preset
-            local isSpec = selected == "Enhancement" or selected == "Restoration" or selected == "Elemental"
+            local isSpec = ns.BarPlans[selected] ~= nil
             local preset = isSpec and self.slot and ns.GetSavedBarPreset(selected)
             local target = {
                 slot = (self.live and self.editSlot) or (preset and self.slot) or nil,
@@ -282,7 +275,7 @@ local function MakeTile()
                 if ns.ReadBarSlot(slot) ~= "" then ns.BarFeedback = "WoW could not clear this key." end
             end
             Refresh()
-        elseif selected == "Enhancement" or selected == "Restoration" or selected == "Elemental" then
+        elseif ns.BarPlans[selected] ~= nil then
             GameTooltip:Hide()
             ns.ShowBarSpellRanks(self, selected, Refresh)
         elseif self.live and self.slot then
@@ -298,7 +291,7 @@ local function MakeTile()
 end
 
 local function LayoutKeyboard()
-    local useUS = EllesmereUIDB._shamanUSKeyboard
+    local useUS = EllesmereUIDB[ns.Key("USKeyboard")]
     panel.keyboardLayout:SetText(useUS and "Keyboard: US" or "Keyboard: Default")
     local index = 0
     for row, data in ipairs(useUS and usRows or rows) do
@@ -433,11 +426,16 @@ local function PresetToSave()
         local imported = ns.GetImportedBarLayout()
         spec = imported and imported.spec
     end
-    if (spec == "Restoration" or spec == "Enhancement" or spec == "Elemental") and (not active or active == spec) then return spec end
+    if spec and ns.BarPlans[spec] and (not active or active == spec) then return spec end
 end
 
 -- key name for an action slot, from the player's own bindings
 local function SlotKey(slot)
+    -- 73-84: bar 1 while stealthed, on bar 1's keys
+    if slot > 72 and slot <= 84 then
+        local key = GetBindingKey("ACTIONBUTTON" .. (slot - 72))
+        return (key and GetBindingText(key, "KEY_") or "Unbound") .. " (stealth)"
+    end
     for prefix, offset in pairs(offsets) do
         if slot > offset and slot <= offset + 12 then
             local key = GetBindingKey(prefix .. (slot - offset))
@@ -553,7 +551,7 @@ Refresh = function()
         hint = sourceSlot and "Choose the destination key. Click the source again to cancel."
             or "Click a filled key to move or swap it, right-click to clear it. Drop actions onto empty keys."
     elseif not active and live then
-        hint = "Select Restoration, Enhancement or Elemental to apply a preset manually."
+        hint = "Select " .. table.concat(ns.Specs, " or ") .. " to apply a preset manually."
     elseif not active then
         hint = "Apply layout places the selected preset's learned spells on your live bars."
     elseif not live and spec ~= active then
@@ -571,7 +569,7 @@ local function CreatePanel()
     local heavy = EllesmereUI.ForeverHeavyOK and EllesmereUI.ForeverHeavyOK()
     local template
     if not heavy then template = "BasicFrameTemplateWithInset" end
-    panel = CreateFrame("Frame", "EllesmereShamanKeyboardFrame", UIParent, template)
+    panel = CreateFrame("Frame", "EllesmereClassBarsKeyboardFrame", UIParent, template)
     panel:SetSize(WIDTH, HEIGHT)
     panel:SetPoint("CENTER")
     panel:SetFrameStrata("DIALOG")
@@ -606,13 +604,13 @@ local function CreatePanel()
     local title = header:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     title:SetPoint("TOPLEFT", 48, -9)
     title:SetTextColor(unpack(colors.ink))
-    title:SetText("Shaman action layouts")
+    title:SetText(ns.ClassTitle .. " action layouts")
     local crest = header:CreateTexture(nil, "ARTWORK")
     crest:SetSize(16, 16)
     crest:SetPoint("TOPLEFT", 24, -7)
     crest:SetTexture("Interface\\Glues\\CharacterCreate\\UI-CharacterCreate-Classes")
-    if CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS.SHAMAN then
-        crest:SetTexCoord(unpack(CLASS_ICON_TCOORDS.SHAMAN))
+    if CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[ns.ClassToken] then
+        crest:SetTexCoord(unpack(CLASS_ICON_TCOORDS[ns.ClassToken]))
     else
         crest:SetTexture(136048)
     end
@@ -632,11 +630,9 @@ local function CreatePanel()
     end
     local presetTips = {
         Live = "Your action bars as they are right now.",
-        Restoration = "The saved Restoration preset (what Apply places).",
-        Enhancement = "The saved Enhancement preset (what Apply places).",
-        Elemental = "The saved Elemental preset (what Apply places).",
         Imported = "A layout pasted with Import.",
     }
+    for _, spec in ipairs(ns.Specs) do presetTips[spec] = "The saved " .. spec .. " preset (what Apply places)." end
     -- row 1: preset (segmented), share, view (segmented)
     GroupLabel("Preset", 24, -40)
     local x = 76
@@ -798,7 +794,7 @@ local function CreatePanel()
         x = x + width + 2
     end
     panel.keyboardLayout = MakeButton(panel, "", WIDTH - 154, -80, 130, function()
-        EllesmereUIDB._shamanUSKeyboard = not EllesmereUIDB._shamanUSKeyboard
+        EllesmereUIDB[ns.Key("USKeyboard")] = not EllesmereUIDB[ns.Key("USKeyboard")]
         GameTooltip:Hide()
         LayoutKeyboard()
         Refresh()
@@ -841,11 +837,11 @@ local function CreatePanel()
         end
         if applied then selected, editPreset = "Live", spec end
         Refresh()
-    end, true, "Place the selected preset on your live bars. Undo with /shamanbars undo.")
+    end, true, "Place the selected preset on your live bars. Undo with /classbars undo.")
     panel.utility = MakeButton(panel, "Add utility", nil, nil, 108, function()
-        if SlashCmdList.EUISHAMANBARS("utility") then selected = "Live" end
+        if ns.RunBarCommand("utility") then selected = "Live" end
         Refresh()
-    end, nil, "Fill empty Bar 6 slots with resistance and Flametongue totems.")
+    end, nil, ns.UtilityHint or "Fill empty Bar 6 slots with utility spells.")
     panel.apply:SetPoint("BOTTOMRIGHT", -24, 20)
     panel.utility:SetPoint("RIGHT", panel.apply, "LEFT", -8, 0)
     panel.save:SetPoint("RIGHT", panel.utility, "LEFT", -8, 0)
@@ -858,6 +854,9 @@ local function CreatePanel()
     }) do panel:RegisterEvent(event) end
     panel:SetScript("OnEvent", RefreshSoon)
     panel:Hide()
+    -- trackers (hawk timer) can be dragged while the panel is open
+    panel:HookScript("OnShow", function() if ns.SetTrackersMovable then ns.SetTrackersMovable(true) end end)
+    panel:HookScript("OnHide", function() if ns.SetTrackersMovable then ns.SetTrackersMovable(false) end end)
 end
 
 function ns.ToggleBarPanel()

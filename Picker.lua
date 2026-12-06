@@ -41,7 +41,9 @@ end
 -- The zones' spells and addon macros, taken from every spec's plan for that zone's keys.
 local function ZoneChoices(zone, best, bank)
     local list, seen = {}, {}
-    for _, entries in ipairs({ ns.BarShared, ns.BarPlans.Elemental, ns.BarPlans.Enhancement, ns.BarPlans.Restoration }) do
+    local sources = { ns.BarShared }
+    for _, spec in ipairs(ns.Specs) do sources[#sources+1] = ns.BarPlans[spec] end
+    for _, entries in ipairs(sources) do
         for _, slot in ipairs(zone[3]) do
             local entry = entries[slot]
             if entry then
@@ -198,7 +200,7 @@ function ns.OpenActionPicker(owner, title, target, done)
     end)
 end
 
--- Default game binds, set once (and again with /shamanbars binds): raid marks on Shift+F1-F8 in
+-- Default game binds, set once (and again with /classbars binds): raid marks on Shift+F1-F8 in
 -- raid-marker order (skull first), clear on Ctrl+F1, previous enemy on Shift+Tab. Prints what each
 -- key held before, so nothing is overwritten silently.
 local defaultBinds = {
@@ -212,7 +214,7 @@ local GAME_BINDS_VERSION = 2 -- bump when defaultBinds gains a key, so it applie
 
 function ns.ApplyGameBinds()
     if InCombatLockdown() then
-        print("Shaman bars: leave combat to set the game binds.")
+        print(ns.ClassTitle .. " bars: leave combat to set the game binds.")
         return
     end
     local changed = {}
@@ -226,7 +228,7 @@ function ns.ApplyGameBinds()
         end
     end
     if #changed > 0 then SaveBindings(GetCurrentBindingSet()) end
-    print("Shaman bars: game binds " .. (#changed > 0 and "set" or "already set") .. ".")
+    print(ns.ClassTitle .. " bars: game binds " .. (#changed > 0 and "set" or "already set") .. ".")
     for _, line in ipairs(changed) do print("  " .. line) end
     return true
 end
@@ -234,11 +236,11 @@ end
 local bindsFrame = CreateFrame("Frame")
 bindsFrame:RegisterEvent("PLAYER_LOGIN")
 bindsFrame:SetScript("OnEvent", function(self, event)
-    if EllesmereUIDB._shamanGameBinds == GAME_BINDS_VERSION then return self:UnregisterAllEvents() end
+    if EllesmereUIDB[ns.Key("GameBinds")] == GAME_BINDS_VERSION then return self:UnregisterAllEvents() end
     if InCombatLockdown() then return self:RegisterEvent("PLAYER_REGEN_ENABLED") end
     -- bindings finish loading after login
     C_Timer.After(2, function()
-        if EllesmereUIDB._shamanGameBinds ~= GAME_BINDS_VERSION and ns.ApplyGameBinds() then EllesmereUIDB._shamanGameBinds = GAME_BINDS_VERSION end
+        if EllesmereUIDB[ns.Key("GameBinds")] ~= GAME_BINDS_VERSION and ns.ApplyGameBinds() then EllesmereUIDB[ns.Key("GameBinds")] = GAME_BINDS_VERSION end
     end)
     self:UnregisterAllEvents()
 end)

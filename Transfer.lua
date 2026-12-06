@@ -2,12 +2,15 @@ local _, ns = ...
 if not ns.ActiveTree then return end
 
 local codec = LibStub and LibStub("LibDeflate", true) or _G.LibDeflate
-local prefix, withEmpty = "EUI-SHAMAN1:", "EUI-SHAMAN2:"
-local validSpecs = { Restoration = true, Enhancement = true, Elemental = true }
+-- per class, so layout strings shared before the merge still import
+local prefix, withEmpty = "EUI-" .. ns.ClassToken .. "1:", "EUI-" .. ns.ClassToken .. "2:"
+local validSpecs = {}
+for _, spec in ipairs(ns.Specs) do validSpecs[spec] = true end
 local limit = 10000
 local managed = {}
 for i = 1, 180 do
-    if i <= 72 or (i >= 109 and i <= 120) or i >= 145 then
+    -- ns.ExtraSlots: e.g. 73-84, bar 1 while a rogue is stealthed
+    if i <= 72 or (i >= 109 and i <= 120) or i >= 145 or (ns.ExtraSlots and ns.ExtraSlots[i]) then
         managed[#managed+1] = i
     end
 end
@@ -22,6 +25,7 @@ local function Normalize(signature)
         return signature
     end
 end
+ns.NormalizeBarAction = Normalize
 
 function ns.EncodeBarLayout(spec, slots)
     if not codec or not validSpecs[spec] then return end
@@ -46,7 +50,7 @@ function ns.DecodeBarLayout(text)
     if not encoded:match("^[%w%(%)]+$") then return end
     local decoded = codec:DecodeForPrint(encoded)
     if not decoded then return end
-    local spec, rows = decoded:match("^(%a+)\n(.+)$")
+    local spec, rows = decoded:match("^([%a ]+)\n(.+)$")
     if not validSpecs[spec] then return end
     local layout = { spec = spec, slots = {} }
     for row in (rows .. "\n"):gmatch("([^\n]*)\n") do
@@ -62,7 +66,7 @@ function ns.DecodeBarLayout(text)
 end
 
 function ns.GetImportedBarLayout()
-    return EllesmereUIDB._shamanImportedBars
+    return EllesmereUIDB[ns.Key("ImportedBars")]
 end
 
 local function ReadSlot(slot)
@@ -70,265 +74,11 @@ local function ReadSlot(slot)
     return Normalize(action) or action
 end
 
-local function UpdateLevel52Presets(character)
-    if character._level52 or not character.Enhancement or not character.Restoration then return end
-    local enh, resto = character.Enhancement, character.Restoration
-    local function Move(slots, from, to, expected)
-        if slots[from] == expected and (not slots[to] or slots[to] == "") then
-            slots[to], slots[from] = slots[from], ""
-        end
-    end
-    if enh[63] == "spell|10586|spell|" and enh[65] == "spell|8161|spell|"
-        and (not enh[54] or enh[54] == "") then
-        enh[54], enh[65], enh[63] = enh[65], enh[63], ""
-    end
-    Move(enh, 3, 25, "spell|6365|spell|")
-    if enh[3] == "" and enh[5] == "spell|10392|spell|" then
-        enh[3], enh[5] = enh[5], "spell|930|spell|"
-        if enh[6] == enh[5] then enh[6] = "" end
-    end
-    if enh[49] == "spell|930|spell|" and enh[5] == enh[49] then enh[49] = "" end
-    if enh[42] == "spell|6377|spell|" and enh[42] == enh[60] then enh[42] = "" end
-    Move(enh, 69, 56, "spell|1238640|spell|")
-    Move(enh, 57, 59, "item|274641||")
-    if enh[58] == "item|276895||" and enh[72] == enh[58] then enh[58] = "" end
-    Move(resto, 40, 50, "spell|408344|spell|")
-    Move(resto, 39, 40, "macro|2870|spell|cd")
-    Move(resto, 38, 39, "macro|526|spell|gg")
-    if (not resto[44] or resto[44] == "") and enh[44] == "macro|43|item|EUI Best Heal" then
-        resto[44] = enh[44]
-    end
-    for _, slots in ipairs({ enh, resto }) do
-        for slot, id in pairs({ [26] = 8143, [27] = 8166, [58] = 8170, [69] = 8177, [31] = 66843, [32] = 66844, [68] = 6392, [49] = 8835 }) do
-            if not slots[slot] or slots[slot] == "" then slots[slot] = "spell|" .. id .. "|spell|" end
-        end
-    end
-    if not enh[61] or enh[61] == "" then enh[61] = "spell|425336|spell|" end
-    character._level52 = true
-end
-
-local function UpdateUtilityBar(preset)
-    if not preset then return end
-    local function Put(slot, action)
-        if not preset[slot] or preset[slot] == "" then preset[slot] = action end
-        return preset[slot] == action
-    end
-    local function Move(from, to, action)
-        if preset[from] == action and Put(to, action) then preset[from] = "" end
-    end
-    Move(28, 145, "macro|131|spell|wb")
-    Move(29, 146, "macro|546|spell|ww")
-    Move(31, 147, "spell|66843|spell|")
-    Move(32, 148, "spell|66844|spell|")
-    Move(68, 149, "spell|6392|spell|")
-    Move(49, 150, "spell|8835|spell|")
-    Move(48, 155, "spell|16315|spell|")
-    Put(147, "spell|66843|spell|")
-    Put(148, "spell|66844|spell|")
-    Put(151, "spell|10537|spell|")
-    Put(152, "spell|10478|spell|")
-    Put(153, "spell|20776|spell|")
-    Put(154, "spell|10600|spell|")
-    Put(156, "spell|10526|spell|")
-    Put(71, "spell|20549|spell|")
-end
-
--- what an action is, for "is it still somewhere on the bars": spell name, else macro label, else the action
-local function PresenceKey(action)
-    if not action or action == "" then return end
-    local kind, id, subtype, text = action:match("^([^|]+)|([^|]*)|([^|]*)|(.*)$")
-    local spellID = (kind == "spell" or subtype == "spell") and tonumber(id)
-    local spell = spellID and C_Spell.GetSpellName(spellID)
-    return spell or (kind == "macro" and text ~= "" and text) or action
-end
-
--- Layout 6 (one structure for all specs):
--- shared + plan slots overwrite the saved preset, old keys are emptied, anything displaced that is no
--- longer on the bars is parked on Bar 7, then Bar 6, and Bar 6/7 copies of something now on a key go.
-local function UpdateLayout(preset, spec)
-    local plan = ns.BarPlans[spec]
-    local new, touched = {}, {}
-    for slot, action in pairs(preset) do new[slot] = action end
-    local function Set(slot, action)
-        new[slot] = action
-        touched[#touched+1] = slot
-    end
-    for _, entries in ipairs({ ns.BarShared, plan }) do
-        for slot, entry in pairs(entries) do
-            if not entry[3] then
-                Set(slot, entry[1] == 0 and ("macro|1||" .. entry[4])
-                    or entry[4] and ("macro|" .. entry[1] .. "|spell|" .. entry[4])
-                    or ("spell|" .. entry[1] .. "|spell|"))
-            end
-        end
-    end
-    for _, slot in ipairs(ns.LayoutClear[spec]) do
-        if not plan[slot] and not ns.BarShared[slot] then Set(slot, "") end
-    end
-    local present = {}
-    for _, action in pairs(new) do
-        local key = PresenceKey(action)
-        if key then present[key] = true end
-    end
-    table.sort(touched)
-    local parked, removed = {}, {}
-    for _, slot in ipairs(touched) do
-        local old = preset[slot]
-        local key = PresenceKey(old)
-        if key and not present[key] then
-            present[key] = true
-            local spot
-            for s = 157, 168 do if not spot and (not new[s] or new[s] == "") then spot = s end end
-            for s = 145, 156 do if not spot and (not new[s] or new[s] == "") then spot = s end end
-            local itemID = tonumber(old:match("^item|(%d+)|"))
-            local label = itemID and (C_Item.GetItemNameByID(itemID) or ("item " .. itemID)) or key
-            if spot then
-                new[spot] = Normalize(old) or old
-                parked[#parked+1] = label
-            else
-                print("Shaman bars: " .. spec .. ": no free Bar 6/7 slot for " .. label .. "; it left the bars.")
-            end
-        end
-    end
-    local onKeys = {}
-    for slot = 1, 72 do
-        local key = PresenceKey(new[slot])
-        if key then onKeys[key] = true end
-    end
-    for slot = 145, 168 do
-        local key = PresenceKey(new[slot])
-        if key and onKeys[key] then
-            new[slot] = ""
-            removed[#removed+1] = key
-        end
-    end
-    for slot, action in pairs(new) do preset[slot] = action end
-    -- layout 5 pinned rank 1 on plain spell keys; the rank variants are macros now
-    local ranks = EllesmereUIDB._shamanSpellRanks
-    local pins = ranks and ranks[UnitGUID("player")] and ranks[UnitGUID("player")][spec]
-    for slot, id in pairs(pins or {}) do
-        if id == 8056 or id == 1064 then pins[slot] = nil end
-    end
-    if #parked > 0 then
-        print("Shaman bars: " .. spec .. " preset updated; moved to Bar 7/6: " .. table.concat(parked, ", ") .. ".")
-    end
-    if #removed > 0 then
-        print("Shaman bars: " .. spec .. ": removed Bar 6/7 copies of keys: " .. table.concat(removed, ", ") .. ".")
-    end
-end
-
 function ns.GetSavedBarPreset(spec)
-    local saved = EllesmereUIDB._shamanSavedBarPresets
+    local saved = EllesmereUIDB[ns.Key("SavedBarPresets")]
     local character = saved and saved[UnitGUID("player")]
-    if character and UnitGUID("player") == "Player-6949-002D036A" then
-        UpdateLevel52Presets(character)
-        if not character._utilityBar6 then
-            UpdateUtilityBar(character.Enhancement)
-            UpdateUtilityBar(character.Restoration)
-            character._utilityBar6 = true
-        end
-        if not character._manaPotionShortcut then
-            for _, presetSpec in ipairs({ "Enhancement", "Restoration" }) do
-                local preset = character[presetSpec]
-                if preset and (not preset[45] or preset[45] == "") then
-                    preset[45] = "macro|1|item|EUI Best Mana"
-                end
-            end
-            character._manaPotionShortcut = true
-        end
-    end
-    -- one-time: the Elemental plan (with addon macros) overwrites its slots in a saved Elemental preset
-    local elemental = character and character.Elemental
-    if elemental and not character._elementalPlan4 then
-        for slot, entry in pairs(ns.BarPlans.Elemental) do
-            elemental[slot] = entry[1] == 0 and ("macro|1||" .. entry[4])
-                or entry[4] and ("macro|" .. entry[1] .. "|spell|" .. entry[4])
-                or ("spell|" .. entry[1] .. "|spell|")
-        end
-        -- totems moved next to Fire Nova: clear their old Alt+Q / Alt+E keys
-        -- Frost Shock moved from Ctrl+E to E; Tremor, Poison Cleansing and Grounding moved to V, Shift+V, Mouse 5
-        for slot, action in pairs({ [31] = "spell|10438|spell|", [32] = "spell|10587|spell|",
-            [51] = "spell|10472|spell|", [26] = "spell|8143|spell|", [27] = "spell|8166|spell|",
-            [69] = "spell|8177|spell|" }) do
-            if elemental[slot] == action then elemental[slot] = "" end
-        end
-        character._elementalPlan4 = true
-    end
-    if elemental and elemental[53] == "spell|408510|spell|" then elemental[53] = "spell|10432|spell|" end
-    -- best drink on Alt+1 (slot 47) in every saved preset, if that key is free
-    if character and not character._drinkShortcut then
-        for _, presetSpec in ipairs({ "Elemental", "Enhancement", "Restoration" }) do
-            local preset = character[presetSpec]
-            if preset and (not preset[47] or preset[47] == "") then preset[47] = "macro|1|item|EUI Best Drink" end
-        end
-        character._drinkShortcut = true
-    end
-    -- on-use trinkets on Shift+1 / Shift+2 (slots 42 / 43) in every saved preset, if those keys are free
-    if character and not character._trinketShortcuts then
-        for _, presetSpec in ipairs({ "Elemental", "Enhancement", "Restoration" }) do
-            local preset = character[presetSpec]
-            if preset then
-                if not preset[42] or preset[42] == "" then preset[42] = "macro|1|item|EUI Trinket 1" end
-                if not preset[43] or preset[43] == "" then preset[43] = "macro|1|item|EUI Trinket 2" end
-            end
-        end
-        character._trinketShortcuts = true
-    end
-    -- Restoration had a spell on Alt+1: move it to a free Bar 6 / 7 slot and take the key for the drink
-    local restoration = character and character.Restoration
-    if restoration and not character._restoDrink then
-        local old = restoration[47]
-        if old and old ~= "" and old ~= "macro|1|item|EUI Best Drink" then
-            local spot
-            for s = 145, 168 do if not spot and (not restoration[s] or restoration[s] == "") then spot = s end end
-            if spot then restoration[spot] = old end
-        end
-        restoration[47] = "macro|1|item|EUI Best Drink"
-        character._restoDrink = true
-    end
-    -- rank 2 Lightning Bolt on E for Clearcasting; Frost Shock moved to Shift+E
-    if elemental and not character._elementalLBFish2 then
-        elemental[2] = "macro|15208|spell|EUI LB Fish"
-        elemental[62] = "macro|10473|spell|EUI Frost Shock"
-        character._elementalLBFish2 = true
-    end
-    -- Q and F are plain spells again (no /stopcasting); F glows on Clearcasting instead
-    if elemental and not character._elementalPlainCasts then
-        if elemental[1] == "macro|15208|spell|EUI Bolt Max" then elemental[1] = "spell|15208|spell|" end
-        if elemental[5] == "macro|10605|spell|EUI Chain Max" then elemental[5] = "spell|10605|spell|" end
-        character._elementalPlainCasts = true
-    end
-    if elemental and not character._elementalFocusMacro then
-        elemental[12] = "macro|1||EUI Focus" -- Mouse 4
-        character._elementalFocusMacro = true
-    end
-    if character and not character._layout6 then
-        for presetSpec in pairs(validSpecs) do
-            if character[presetSpec] then UpdateLayout(character[presetSpec], presetSpec) end
-        end
-        character._layout6 = true
-    end
-    -- Restoration key 2 held a copy of R (Lesser Healing Wave)
-    local resto = character and character.Restoration
-    if resto and not character._restoKey2 then
-        if resto[38] == "macro|10468|spell|EUI Lesser Heal" then resto[38] = "" end
-        character._restoKey2 = true
-    end
-    if character and not character._mountMacro then
-        for presetSpec in pairs(validSpecs) do
-            local preset = character[presetSpec]
-            if preset and (not preset[60] or preset[60] == "") then preset[60] = "macro|1||EUI Shaman Mount" end
-        end
-        character._mountMacro = true
-    end
-    -- the mount key moved to the shaman's own character macro
-    if character and not character._shamanMountMacro then
-        for presetSpec in pairs(validSpecs) do
-            local preset = character[presetSpec]
-            if preset and preset[60] == "macro|1||EUI Mount" then preset[60] = "macro|1||EUI Shaman Mount" end
-        end
-        character._shamanMountMacro = true
-    end
+    -- one-time fixes of saved presets after layout changes (Classes/ShamanMigrations.lua)
+    if character and ns.MigratePresets then ns.MigratePresets(character, validSpecs) end
     return character and character[spec]
 end
 
@@ -336,8 +86,8 @@ local function RankOverrides(spec, create)
     local guid = UnitGUID("player")
     if not guid then return end
     local db = EllesmereUIDB
-    if create then db._shamanSpellRanks = db._shamanSpellRanks or {} end
-    local ranks = db._shamanSpellRanks
+    if create then db[ns.Key("SpellRanks")] = db[ns.Key("SpellRanks")] or {} end
+    local ranks = db[ns.Key("SpellRanks")]
     if not ranks then return end
     if create then
         ranks[guid] = ranks[guid] or {}
@@ -404,9 +154,9 @@ function ns.SaveLiveBarPreset(spec, bound)
     end
     if not next(slots) then return false, "No bound action slots to save." end
     local db = EllesmereUIDB
-    db._shamanSavedBarPresets = db._shamanSavedBarPresets or {}
-    db._shamanSavedBarPresets[guid] = db._shamanSavedBarPresets[guid] or {}
-    db._shamanSavedBarPresets[guid][spec] = slots
+    db[ns.Key("SavedBarPresets")] = db[ns.Key("SavedBarPresets")] or {}
+    db[ns.Key("SavedBarPresets")][guid] = db[ns.Key("SavedBarPresets")][guid] or {}
+    db[ns.Key("SavedBarPresets")][guid][spec] = slots
     return true, "Saved live bars to " .. spec .. "."
 end
 
@@ -649,9 +399,9 @@ function ns.ApplyBarLayout(targets, label, macros, park)
             failed[#failed+1] = detail
         end
     end
-    if #failed > 0 then print("Shaman bars: WoW refused " .. table.concat(failed, "; ") .. ".") end
+    if #failed > 0 then print(ns.ClassTitle .. " bars: WoW refused " .. table.concat(failed, "; ") .. ".") end
     if #lost > 0 then
-        print("Shaman bars: removed from the bars (no free storage slot, Undo can't restore): " .. table.concat(lost, ", "))
+        print(ns.ClassTitle .. " bars: removed from the bars (no free storage slot, Undo can't restore): " .. table.concat(lost, ", "))
     end
     local message = label .. " layout applied."
     if #failed > 0 then message = message .. " Refused keys: " .. #failed .. " (see chat)." end
@@ -661,7 +411,7 @@ function ns.ApplyBarLayout(targets, label, macros, park)
             local action, slot = entry:match("^(.*)@(%d+)$")
             names[#names+1] = (action ~= "" and ActionLabel(action) or "empty") .. " (slot " .. slot .. ")"
         end
-        print("Shaman bars: skipped (action not available, or no free storage slot): " .. table.concat(names, ", "))
+        print(ns.ClassTitle .. " bars: skipped (action not available, or no free storage slot): " .. table.concat(names, ", "))
         local detail = "Skipped " .. #skipped .. " slots (see chat)."
         if #moves == 0 then return false, detail end
         message = message .. " " .. detail
@@ -724,7 +474,7 @@ function ns.ApplyCapturedBarLayout(slots, label, remember)
                     if index then
                         macros[Normalize(action)] = { index = index, label = name }
                     else
-                        print("Shaman bars: " .. name .. " key skipped. " .. reason)
+                        print(ns.ClassTitle .. " bars: " .. name .. " key skipped. " .. reason)
                     end
                 elseif macro and macro.label == name then
                     action = "macro|" .. (macro.id or id) .. "|spell|" .. name
@@ -764,8 +514,8 @@ function ns.ShowBarTransfer(export, selected, active, onImport)
     if export and not text then return false end
     local decoded
     EllesmereUI:ShowInputPopup({
-        title = export and "Export Shaman layout" or "Import Shaman layout",
-        message = export and "Press Ctrl+C to copy the selected layout string." or "Paste a shared Shaman layout string.",
+        title = export and "Export " .. ns.ClassTitle .. " layout" or "Import " .. ns.ClassTitle .. " layout",
+        message = export and "Press Ctrl+C to copy the selected layout string." or "Paste a shared " .. ns.ClassTitle .. " layout string.",
         confirmText = export and "Done" or "Preview",
         initialText = text,
         placeholder = "Paste layout string",
@@ -773,14 +523,44 @@ function ns.ShowBarTransfer(export, selected, active, onImport)
         selectText = export, hideCancel = export,
         validate = not export and function(value)
             decoded = ns.DecodeBarLayout(strtrim(value))
-            if not decoded then return "Enter a valid Shaman layout string." end
+            if not decoded then return "Enter a valid " .. ns.ClassTitle .. " layout string." end
         end or nil,
         onConfirm = not export and function()
-            EllesmereUIDB._shamanImportedBars = decoded
+            EllesmereUIDB[ns.Key("ImportedBars")] = decoded
             onImport()
         end or nil,
     })
     return true
+end
+
+-- Leveling: a plan spell trained for the first time goes onto its key if that key is empty, and the
+-- addon macros are rebuilt (EUI Burst picks up Bestial Wrath). Occupied keys are left alone.
+local function FillNewSpells(spec, seen, highest, bank)
+    for _, entries in ipairs({ ns.BarShared, ns.BarPlans[spec] or {} }) do
+        for _, entry in pairs(entries) do
+            local name = entry[1] ~= 0 and C_Spell.GetSpellName(entry[1]) or entry[2]
+            if entry[4] and (entry[1] == 0 or highest[name]) then ns.EnsureAddonMacro(entry[4], name, highest) end
+        end
+    end
+    local placed = {}
+    for _, entries in ipairs({ ns.BarShared, ns.BarPlans[spec] or {} }) do
+        for slot, entry in pairs(entries) do
+            local name = entry[1] ~= 0 and C_Spell.GetSpellName(entry[1]) or entry[2]
+            local best = entry[1] ~= 0 and highest[name]
+            if best and not seen[name] and not GetActionInfo(slot) then
+                local index = entry[4] and GetMacroIndexByName(entry[4])
+                if index and index > 0 then
+                    PickupMacro(index)
+                else
+                    C_SpellBook.PickupSpellBookItem(best.index, bank)
+                end
+                if GetCursorInfo() then PlaceAction(slot) end
+                if GetCursorInfo() then ClearCursor() end
+                if GetActionInfo(slot) then placed[#placed+1] = name end
+            end
+        end
+    end
+    if #placed > 0 then print(ns.ClassTitle .. " bars: new on your keys: " .. table.concat(placed, ", ") .. ".") end
 end
 
 -- Newly trained ranks replace lower ranks of the same spell on the bars, except slots pinned to a rank.
@@ -797,9 +577,9 @@ local function UpgradeRanks()
     if not guid then return end
     local highest = ns.LearnedBarRanks(known, bank)
     local db = EllesmereUIDB
-    db._shamanHighestRanks = db._shamanHighestRanks or {}
+    db[ns.Key("HighestRanks")] = db[ns.Key("HighestRanks")] or {}
     -- previous top rank per spell name; only slots still holding it get upgraded, so deliberate downranks stay
-    local seen = db._shamanHighestRanks[guid]
+    local seen = db[ns.Key("HighestRanks")][guid]
     local spec = ns.ActiveTree()
     local pins = spec and RankOverrides(spec)
     local upgraded = {}
@@ -814,10 +594,11 @@ local function UpgradeRanks()
             if select(2, GetActionInfo(slot)) == best.id then upgraded[name] = best.rank end
         end
     end
+    if seen and spec then FillNewSpells(spec, seen, highest, bank) end
     seen = {}
     for name, best in pairs(highest) do seen[name] = best.id end
-    db._shamanHighestRanks[guid] = seen
-    for name, rank in pairs(upgraded) do print("Shaman bars: upgraded " .. name .. " to rank " .. rank .. ".") end
+    db[ns.Key("HighestRanks")][guid] = seen
+    for name, rank in pairs(upgraded) do print(ns.ClassTitle .. " bars: upgraded " .. name .. " to rank " .. rank .. ".") end
 end
 local pending
 upgrader:SetScript("OnEvent", function()

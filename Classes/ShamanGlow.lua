@@ -1,5 +1,5 @@
 local _, ns = ...
-if not ns.ActiveTree then return end
+if ns.ClassToken ~= "SHAMAN" then return end
 
 -- Pulsing border on every Chain Lightning button while Clearcasting is up and Chain Lightning is
 -- off cooldown: the cue to finish (or cancel) the current bolt and press F. Display only, it never casts.
